@@ -484,19 +484,24 @@ def check_rfef_news(state: dict[str, Any], allow_playwright: bool) -> list[Alert
         found_on_page = 0
 
         for art in soup.select("article.node--type-noticias"):
-            link_el = art.select_one("a[href*='/noticias/']")
-            if not link_el or not link_el.get("href"):
+            links = art.select("a[href*='/noticias/']")
+            if not links:
                 continue
-            url = urllib.parse.urljoin(page_url, link_el["href"].strip())
+            # En Drupal el primer enlace suele envolver la imagen (sin texto); priorizamos el enlace con titular
+            chosen = next((a for a in links if clean_display_text(a.get_text(" "))), links[0])
+            href = chosen.get("href", "").strip()
+            if not href:
+                continue
+            url = urllib.parse.urljoin(page_url, href)
             found_on_page += 1
             if url in seen_local:
                 continue
             seen_local.add(url)
-            title = clean_display_text(link_el.get_text(" "))
+            title = clean_display_text(chosen.get_text(" ")) or clean_display_text(art.get_text(" "))[:140]
             summary_el = art.select_one(".field--name-field-entradilla")
             summary = clean_display_text(summary_el.get_text(" ")) if summary_el else ""
-            full_text = f"{title} {summary}".strip()
-            if matches_rfef_news(full_text):
+            card_full_text = clean_display_text(art.get_text(" "))
+            if matches_rfef_news(card_full_text):
                 articles.append({"url": url, "title": title, "summary": summary})
 
         # Fallback si Drupal cambia las clases de artículo
@@ -554,7 +559,9 @@ def check_vcf_news(state: dict[str, Any], allow_playwright: bool) -> list[Alert]
     seen_local: set[str] = set()
 
     for card in soup.select("article.media.newsblock"):
-        link_el = card.select_one("h2.newsblock__title a[href], a[href]")
+        link_el = card.select_one("h2.newsblock__title a[href]") or next(
+            (a for a in card.select("a[href]") if clean_display_text(a.get_text(" "))), None
+        )
         if not link_el or not link_el.get("href"):
             continue
         url = urllib.parse.urljoin(VCF_NEWS_URL, link_el["href"].strip())
@@ -564,7 +571,7 @@ def check_vcf_news(state: dict[str, Any], allow_playwright: bool) -> list[Alert]
         title = clean_display_text(link_el.get_text(" "))
         date_el = card.select_one("em.newsblock__date")
         date_str = clean_display_text(date_el.get_text(" ")) if date_el else ""
-        if matches_vcf_news(title):
+        if matches_vcf_news(clean_display_text(card.get_text(" "))):
             articles.append({"url": url, "title": title, "date": date_str})
 
     if not seen_local:
