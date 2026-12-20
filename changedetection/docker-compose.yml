@@ -1,0 +1,31 @@
+services:
+  changedetection:
+    image: ghcr.io/dgtlmoon/changedetection.io:latest
+    container_name: changedetection
+    hostname: changedetection
+    volumes:
+      - ./datastore:/datastore
+    environment:
+      - PLAYWRIGHT_DRIVER_URL=ws://playwright-chrome:3000
+      - TZ=Europe/Madrid
+      - LC_ALL=es_ES.UTF-8
+      # Evita falsos positivos de hora/espacios
+      - MINIMUM_SECONDS_RECHECK_TIME=60
+    ports:
+      - "127.0.0.1:5000:5000"
+    restart: unless-stopped
+    depends_on:
+      - playwright-chrome
+
+  playwright-chrome:
+    image: dgtlmoon/sockpuppetbrowser:latest
+    container_name: playwright-chrome
+    hostname: playwright-chrome
+    cap_add:
+      - SYS_ADMIN
+    restart: unless-stopped
+    environment:
+      - SCREEN_WIDTH=1440
+      - SCREEN_HEIGHT=900
+      - SCREEN_DEPTH=16
+      - MAX_CONCURRENT_CHROME_PROCESSES=4
