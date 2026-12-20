@@ -1,0 +1,27 @@
+{
+  "health": {
+    "press_rss": {
+      "alerted": false,
+      "consecutive_failures": 0,
+      "last_error": ""
+    },
+    "rfef_news": {
+      "alerted": false,
+      "consecutive_failures": 0,
+      "last_error": ""
+    },
+    "valenciacf_news": {
+      "alerted": false,
+      "consecutive_failures": 0,
+      "last_error": ""
+    }
+  },
+  "last_heartbeat_date": "2026-12-20",
+  "press_rss_seen": [
+    "2428a754ccbe7fc8",
+    "a1702030fe258f32"
+  ],
+  "rfef_news_seen": [],
+  "ticket_catalog": {},
+  "vcf_news_seen": []
+}
