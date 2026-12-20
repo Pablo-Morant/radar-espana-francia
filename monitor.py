@@ -49,11 +49,16 @@ EVENT_URL = "https://tickets.rfef.es/evento/espana-francia-uefa-nations-league-s
 TICKETS_HOME_URL = "https://tickets.rfef.es/"
 TICKETS_ABSOLUTA_URL = "https://tickets.rfef.es/seleccion/seleccion-absoluta-masculina/"
 TICKETS_SITEMAP_URL = "https://tickets.rfef.es/sitemap-0.xml"
-RFEF_NEWS_URL = "https://rfef.es/es/noticias"
+RFEF_NEWS_URLS = [
+    "https://rfef.es/es/noticias",
+    "https://rfef.es/es/noticias?title=entradas",
+    "https://rfef.es/es/noticias?title=Mestalla",
+]
 VCF_NEWS_URL = "https://www.valenciacf.com/noticias"
 GOOGLE_NEWS_RSS_URLS = [
     "https://news.google.com/rss/search?q=entradas+Espa%C3%B1a+Francia+Mestalla&hl=es&gl=ES&ceid=ES:es",
     "https://news.google.com/rss/search?q=preventa+entradas+Espa%C3%B1a+Francia+RFEF&hl=es&gl=ES&ceid=ES:es",
+    "https://news.google.com/rss/search?q=tickets.rfef.es+Francia+OR+Mestalla&hl=es&gl=ES&ceid=ES:es",
 ]
 
 FAILURE_ALERT_THRESHOLD = 3
@@ -470,37 +475,40 @@ def matches_rfef_news(text: str) -> bool:
 
 
 def check_rfef_news(state: dict[str, Any], allow_playwright: bool) -> list[Alert]:
-    res = fetch_url(RFEF_NEWS_URL, allow_playwright=allow_playwright)
-    soup = BeautifulSoup(res.text, "lxml")
-
     articles: list[dict[str, str]] = []
     seen_local: set[str] = set()
 
-    for art in soup.select("article.node--type-noticias"):
-        link_el = art.select_one("a[href*='/noticias/']")
-        if not link_el or not link_el.get("href"):
-            continue
-        url = urllib.parse.urljoin(RFEF_NEWS_URL, link_el["href"].strip())
-        if url in seen_local:
-            continue
-        seen_local.add(url)
-        title = clean_display_text(link_el.get_text(" "))
-        summary_el = art.select_one(".field--name-field-entradilla")
-        summary = clean_display_text(summary_el.get_text(" ")) if summary_el else ""
-        full_text = f"{title} {summary}".strip()
-        if matches_rfef_news(full_text):
-            articles.append({"url": url, "title": title, "summary": summary})
+    for page_url in RFEF_NEWS_URLS:
+        res = fetch_url(page_url, allow_playwright=allow_playwright)
+        soup = BeautifulSoup(res.text, "lxml")
+        found_on_page = 0
 
-    # Fallback si Drupal cambia las clases de artículo
-    if not seen_local:
-        for link_el in soup.select("a[href*='/es/noticias/']"):
-            url = urllib.parse.urljoin(RFEF_NEWS_URL, link_el["href"].strip())
-            title = clean_display_text(link_el.get_text(" "))
-            if len(title) < 15 or url in seen_local:
+        for art in soup.select("article.node--type-noticias"):
+            link_el = art.select_one("a[href*='/noticias/']")
+            if not link_el or not link_el.get("href"):
+                continue
+            url = urllib.parse.urljoin(page_url, link_el["href"].strip())
+            found_on_page += 1
+            if url in seen_local:
                 continue
             seen_local.add(url)
-            if matches_rfef_news(title):
-                articles.append({"url": url, "title": title, "summary": ""})
+            title = clean_display_text(link_el.get_text(" "))
+            summary_el = art.select_one(".field--name-field-entradilla")
+            summary = clean_display_text(summary_el.get_text(" ")) if summary_el else ""
+            full_text = f"{title} {summary}".strip()
+            if matches_rfef_news(full_text):
+                articles.append({"url": url, "title": title, "summary": summary})
+
+        # Fallback si Drupal cambia las clases de artículo
+        if found_on_page == 0:
+            for link_el in soup.select("a[href*='/es/noticias/']"):
+                url = urllib.parse.urljoin(page_url, link_el["href"].strip())
+                title = clean_display_text(link_el.get_text(" "))
+                if len(title) < 15 or url in seen_local:
+                    continue
+                seen_local.add(url)
+                if matches_rfef_news(title):
+                    articles.append({"url": url, "title": title, "summary": ""})
 
     if not seen_local:
         raise SourceFetchError("No se encontraron noticias en rfef.es/es/noticias (posible cambio de DOM o bloqueo)")
@@ -848,6 +856,12 @@ def maybe_update_heartbeat(state: dict[str, Any]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Radar 24/7 entradas España vs Francia (Mestalla)")
+    parser.add_argument(
+        "--mode",
+        choices=("cloud", "full"),
+        default="full",
+        help="cloud: vigila RFEF noticias + búsquedas, Valencia CF y Google News RSS (sin bloqueo datacenter en tickets.rfef.es); full: añade también tickets.rfef.es (ideal en IP doméstica)",
+    )
     parser.add_argument("--init", action="store_true", help="Inicializa state.json con el estado actual sin enviar alertas")
     parser.add_argument("--dry-run", action="store_true", help="Ejecuta sin enviar alertas ni guardar cambios")
     parser.add_argument("--test", action="store_true", help="Envía una alerta de prueba a Telegram, ntfy y Gmail")
@@ -874,13 +888,21 @@ def main() -> int:
     state = {} if args.init else load_state()
     before_dump = json.dumps(state, ensure_ascii=False, sort_keys=True)
 
-    checks = [
-        ("ticket_event_page", lambda: check_event_page(state, allow_playwright)),
-        ("ticket_catalog", lambda: check_ticket_catalog(state, allow_playwright)),
-        ("rfef_news", lambda: check_rfef_news(state, allow_playwright)),
-        ("valenciacf_news", lambda: check_vcf_news(state, allow_playwright)),
-        ("press_rss", lambda: check_press_rss(state)),
-    ]
+    checks = []
+    if args.mode == "full":
+        checks.extend(
+            [
+                ("ticket_event_page", lambda: check_event_page(state, allow_playwright)),
+                ("ticket_catalog", lambda: check_ticket_catalog(state, allow_playwright)),
+            ]
+        )
+    checks.extend(
+        [
+            ("rfef_news", lambda: check_rfef_news(state, allow_playwright)),
+            ("valenciacf_news", lambda: check_vcf_news(state, allow_playwright)),
+            ("press_rss", lambda: check_press_rss(state)),
+        ]
+    )
 
     all_alerts: list[Alert] = []
     for name, fn in checks:

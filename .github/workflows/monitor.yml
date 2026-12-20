@@ -27,7 +27,7 @@ concurrency:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
@@ -43,21 +43,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Cachear navegador Chromium de Playwright (fallback anti-Cloudflare)
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
-
-      - name: Instalar Chromium de Playwright si no está en caché
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: playwright install --with-deps chromium
-
-      - name: Instalar dependencias de sistema para Chromium (si vino de caché)
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: playwright install-deps chromium
-
       - name: Ejecutar prueba de alertas (manual)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_test == true }}
         env:
@@ -68,7 +53,7 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python monitor.py --test
 
-      - name: Ejecutar radar
+      - name: Ejecutar radar cloud 24/7
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.run_test == true) }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -78,9 +63,9 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: |
           if [ "${{ inputs.init_baseline }}" = "true" ]; then
-            python monitor.py --init
+            python monitor.py --mode cloud --no-playwright --init
           else
-            python monitor.py
+            python monitor.py --mode cloud --no-playwright
           fi
 
       - name: Guardar memoria (state.json) si hubo cambios o heartbeat
