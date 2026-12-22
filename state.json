@@ -2,8 +2,8 @@
   "health": {
     "press_rss": {
       "alerted": false,
-      "consecutive_failures": 0,
-      "last_error": ""
+      "consecutive_failures": 1,
+      "last_error": "HTTP 429 o reto Cloudflare en https://news.google.com/rss/search?q=preventa+entradas+Espa%C3%B1a+Francia+RFEF&hl=es&gl=ES&ceid=ES:es"
     },
     "rfef_news": {
       "alerted": false,
